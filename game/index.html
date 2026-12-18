@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sigilfall — Duel of the Four Houses</title>
+<link rel="stylesheet" href="src/table-style.css">
+</head>
+<body>
+<main id="stage">
+  <section id="screen-title" class="screen">
+    <div class="title-sigils" id="title-sigils"></div>
+    <h1 id="game-title">SIGILFALL</h1>
+    <p id="game-subtitle">DUEL OF THE FOUR HOUSES</p>
+    <div id="title-cards"></div>
+    <div id="how-to-play">
+      <p><b>Read the intent.</b> Your rival always shows its next move: kind, sigil and number.</p>
+      <p><b>Counter by sigil.</b> Tide douses Ember, Ember burns Thorn, Thorn snags Gale, Gale scatters Tide. A countering strike deals <b>+3</b>.</p>
+      <p><b>Chain one house.</b> Same sigil twice in a turn adds <b>+2</b> power. Three in a row draws a card.</p>
+      <p><b>Fell five rivals.</b> Life carries over, mended a little between duels. Keys 1–7 play, Space ends the turn.</p>
+    </div>
+    <button id="start-button" class="big-button">START THE DUEL</button>
+  </section>
+
+  <section id="screen-table" class="screen hidden">
+    <header id="table-header">
+      <span id="header-brand">SIGILFALL</span>
+      <span id="header-rival"></span>
+      <span id="header-turn"></span>
+      <span id="header-score"></span>
+      <button id="mute-button" class="small-button" title="Sound on or off">SOUND ON</button>
+      <button id="restart-button" class="small-button" title="Restart the campaign">RESTART</button>
+    </header>
+
+    <div id="foe-row">
+      <div id="foe-plate" class="plate"></div>
+      <div id="intent-banner"></div>
+      <div id="foe-hand"></div>
+    </div>
+
+    <div id="middle-row">
+      <div id="foe-slot" class="played-slot"></div>
+      <div id="table-center">
+        <div id="center-sigils"></div>
+        <div id="chain-meter"></div>
+        <div id="duel-log"></div>
+        <div id="pile-counts"></div>
+      </div>
+      <div id="you-slot" class="played-slot"></div>
+    </div>
+
+    <div id="you-row">
+      <div id="you-plate" class="plate"></div>
+      <div id="your-hand"></div>
+      <div id="turn-controls">
+        <button id="end-turn-button">END<br>TURN</button>
+        <div id="controls-hint">Click a card, or keys 1–7.<br>Space ends the turn.</div>
+      </div>
+    </div>
+    <div id="floater-layer"></div>
+  </section>
+
+  <section id="screen-end" class="screen hidden">
+    <div id="end-sigil"></div>
+    <h1 id="end-title">VICTORY</h1>
+    <p id="end-line"></p>
+    <div id="end-stats"></div>
+    <button id="end-button" class="big-button">NEXT RIVAL</button>
+    <div id="confetti-layer"></div>
+  </section>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
