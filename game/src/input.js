@@ -1,5 +1,6 @@
 // Mouse and keyboard. Click a card or press its number; arrows move the
-// focus ring, Enter plays the focused card, Space ends the turn.
+// focus ring, Enter plays the focused card, Space ends the turn. On the
+// win screen the number keys and clicks pick a draft reward instead.
 
 export function bindInput(handlers) {
   const hand = document.getElementById('your-hand');
@@ -12,6 +13,12 @@ export function bindInput(handlers) {
     if (node) handlers.focusCard(Number(node.dataset.index));
   });
 
+  const draftZone = document.getElementById('draft-zone');
+  draftZone.addEventListener('click', (event) => {
+    const node = event.target.closest('.draft-pick');
+    if (node) handlers.pickDraft(Number(node.dataset.draft));
+  });
+
   document.getElementById('end-turn-button').addEventListener('click', () => handlers.endTurn());
   document.getElementById('start-button').addEventListener('click', () => handlers.start());
   document.getElementById('end-button').addEventListener('click', () => handlers.advance());
@@ -21,7 +28,7 @@ export function bindInput(handlers) {
   window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
     const key = event.key;
-    if (key >= '1' && key <= '7') handlers.playCard(Number(key) - 1);
+    if (key >= '1' && key <= '7') handlers.numberKey(Number(key) - 1);
     else if (key === ' ' || key === 'Spacebar') { event.preventDefault(); handlers.endTurnOrAdvance(); }
     else if (key === 'Enter') handlers.confirm();
     else if (key === 'ArrowLeft' || key === 'a') handlers.moveFocus(-1);

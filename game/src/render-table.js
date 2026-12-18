@@ -1,9 +1,14 @@
-// Drawing the table from duel state: plates, intent banner, both hands,
-// played slots, chain meter and the end screens. No rules live here.
+// Drawing the table from duel state: plates with status chips, the
+// intent banner with its trait line, both hands, played slots, the
+// chain meter, the draft offers and the end screens. No rules live
+// here; numbers come from duel-state.js already settled.
 
 import { CARD_BY_ID, SIGILS, KIND_MARK } from './cards.js';
-import { sigilSvg, cardFaceHtml, cardBackHtml } from './card-art.js';
-import { INTENT_LABEL, counterBonus } from './opponent-ai.js';
+import { sigilSvg, cardFaceHtml, cardBackHtml, cardClass } from './card-art.js';
+import { INTENT_LABEL, counterBonus, counterHouseFor } from './opponent-ai.js';
+import { activeStatuses, statusStacks } from './status-effects.js';
+import { shownIntentPower } from './duel-state.js';
+import { RELIC_BY_ID } from './draft.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -18,8 +23,17 @@ export function renderTitle() {
   const showcase = ['magma-fall', 'glass-wave', 'old-growth', 'tempest-crown'];
   el('title-cards').innerHTML = showcase.map((id) => {
     const card = CARD_BY_ID[id];
-    return `<div class="card" style="border-color:${SIGILS[card.sigil].deep}">${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}</div>`;
+    return `<div class="${cardClass(card)}">${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}</div>`;
   }).join('');
+}
+
+// One pill per active status: mark, name and stack count in the
+// status colour. Empty row still holds its height so plates do not
+// jump when the first Burn lands.
+export function statusChipsHtml(duelist) {
+  const chips = activeStatuses(duelist).map((status) =>
+    `<span class="status-chip" style="border-color:${status.color};color:${status.color}" title="${status.name}: ${status.text}">${status.mark} ${status.name} ×${status.stacks}</span>`);
+  return `<div class="status-row">${chips.join('') || '<span class="status-none">no status</span>'}</div>`;
 }
 
 function plateHtml(name, sub, duelist, extraRow) {
@@ -34,22 +48,30 @@ function plateHtml(name, sub, duelist, extraRow) {
       <span class="shield-chip">⛨ ${duelist.shield}</span>
     </div>
     <div class="life-bar"><div class="life-fill" style="width:${pct}%"></div></div>
+    ${statusChipsHtml(duelist)}
     ${extraRow || ''}`;
 }
 
 function intentHtml(duel) {
   const intent = duel.intent;
   const house = SIGILS[intent.sigil];
-  const counterHouse = Object.values(SIGILS).find((h) => h.beats === intent.sigil);
-  const shown = Math.max(0, intent.power - duel.weakened);
+  const counterHouse = SIGILS[counterHouseFor(intent.sigil)];
+  const weaken = statusStacks(duel.foe, 'weaken');
+  const shown = shownIntentPower(duel);
+  const thorns = statusStacks(duel.you, 'thorns');
+  const notes = [`A <b>${counterHouse.name}</b> strike counters for +3`];
+  if (weaken > 0) notes.push(`▼ weakened ${intent.power} → ${shown}`);
+  if (intent.kind === 'strike' && thorns > 0) notes.push(`✜ your Thorns bite back ${thorns}`);
+  if (intent.kind === 'strike' && duel.rival.trait.id === 'kindled') notes.push('♨ leaves Burn 1 on you');
   return `
-    <div class="intent-kicker">⚠ NEXT MOVE — READ IT, COUNTER IT</div>
+    <div class="intent-kicker">⚠ NEXT MOVE: READ IT, COUNTER IT</div>
     <div class="intent-main">
       ${sigilSvg(intent.sigil)}
       <span class="intent-text" style="color:${house.pale}">${house.name.toUpperCase()} ${INTENT_LABEL[intent.kind]}</span>
       <span class="intent-number">${shown}</span>
     </div>
-    <div class="intent-counter">A <b>${counterHouse.name}</b> strike counters for +3${duel.weakened ? ` · weakened by ${duel.weakened}` : ''}</div>`;
+    <div class="intent-counter">${notes.join(' · ')}</div>
+    <div class="intent-trait">TRAIT ${duel.rival.trait.name}: ${duel.rival.trait.text}</div>`;
 }
 
 function foeHandHtml(duel) {
@@ -62,18 +84,20 @@ function playedSlotHtml(label, cardId, foeCard) {
   let inner = '<div class="slot-empty">✦</div>';
   if (cardId) {
     const card = CARD_BY_ID[cardId];
-    inner = `<div class="card slamming" style="border-color:${SIGILS[card.sigil].deep}">${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}</div>`;
+    inner = `<div class="${cardClass(card)} slamming">${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}</div>`;
   } else if (foeCard) {
     const house = SIGILS[foeCard.sigil];
     const ghost = {
+      id: `foe-${foeCard.sigil}-${foeCard.kind}`,
       name: `${house.name} ${foeCard.kind}`,
       sigil: foeCard.sigil,
       cost: 0,
       kind: foeCard.kind === 'hex' ? 'trick' : foeCard.kind,
       power: foeCard.power,
+      rarity: 'common',
       text: foeCard.kind === 'hex' ? `Drain ${foeCard.power} life` : `${foeCard.kind} ${foeCard.power}`,
     };
-    inner = `<div class="card slamming" style="border-color:${house.deep}">${cardFaceHtml(ghost, { kindMark: KIND_MARK[ghost.kind] })}</div>`;
+    inner = `<div class="${cardClass(ghost)} slamming">${cardFaceHtml(ghost, { kindMark: KIND_MARK[ghost.kind] })}</div>`;
   }
   return `<div class="slot-label">${label}</div>${inner}`;
 }
@@ -86,19 +110,36 @@ function handHtml(duel, focusedIndex, freshDeal) {
     const counters = card.kind === 'strike' && counterBonus(card.sigil, duel.intent.sigil) > 0;
     const tilt = (index - (count - 1) / 2) * 2.1;
     const lift = Math.abs(index - (count - 1) / 2) * 5;
-    const classes = ['card', 'hand-card'];
+    const classes = [cardClass(card), 'hand-card'];
     if (!playable) classes.push('unplayable');
     if (counters && playable) classes.push('countering');
     if (index === focusedIndex) classes.push('focused');
     if (freshDeal) classes.push('dealing');
     return `<div class="${classes.join(' ')}" data-index="${index}" role="button"
       aria-label="${card.name}, cost ${card.cost}, ${card.text}"
-      style="border-color:${SIGILS[card.sigil].deep}; transform: rotate(${tilt}deg) translateY(${lift}px); animation-delay:${index * 70}ms">
+      style="transform: rotate(${tilt}deg) translateY(${lift}px); animation-delay:${index * 70}ms">
       <span class="hand-key">${index + 1}</span>
       ${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}
       ${counters && playable ? '<span class="counter-tag">COUNTER +3</span>' : ''}
     </div>`;
   }).join('');
+}
+
+function chainHtml(duel) {
+  if (duel.chain <= 0) return 'CHAIN: one house twice for +2, three times to draw';
+  const house = SIGILS[duel.lastSigil];
+  const pips = '●'.repeat(duel.chain) + '○'.repeat(Math.max(0, 3 - duel.chain));
+  const next = duel.chain === 2 ? 'one more draws a card' : 'same sigil again for +2';
+  return `<span style="color:${house.color}">${house.name.toUpperCase()} CHAIN ${pips}</span> ${next}`;
+}
+
+function relicsHtml(campaign) {
+  if (!campaign.relics.length) return '';
+  const chips = campaign.relics.map((id) => {
+    const relic = RELIC_BY_ID[id];
+    return `<span class="relic-chip" style="border-color:${relic.color};color:${relic.color}" title="${relic.name}: ${relic.text}">${relic.mark} ${relic.name}</span>`;
+  });
+  return `<div class="relic-row">${chips.join('')}</div>`;
 }
 
 export function renderTable(campaign, options) {
@@ -108,8 +149,11 @@ export function renderTable(campaign, options) {
   el('header-turn').textContent = `TURN ${duel.turn}`;
   el('header-score').textContent = `SCORE ${campaign.score}`;
 
-  const foePlate = el('foe-plate');
-  foePlate.innerHTML = plateHtml(duel.rival.name, `${duel.rival.title} · ${SIGILS[duel.rival.sigil].name} house`, duel.foe);
+  el('foe-plate').innerHTML = plateHtml(
+    duel.rival.name,
+    `${duel.rival.title} · ${SIGILS[duel.rival.sigil].name} · ${duel.rival.trait.name}`,
+    duel.foe,
+  );
   el('intent-banner').innerHTML = intentHtml(duel);
   el('foe-hand').innerHTML = foeHandHtml(duel);
 
@@ -117,9 +161,7 @@ export function renderTable(campaign, options) {
   el('you-slot').innerHTML = playedSlotHtml('YOU PLAYED', duel.lastPlayed, null);
 
   el('center-sigils').innerHTML = ['ember', 'tide', 'thorn', 'gale'].map((s) => sigilSvg(s)).join('');
-  el('chain-meter').textContent = duel.chain > 0
-    ? `${SIGILS[duel.lastSigil].name.toUpperCase()} CHAIN ×${duel.chain}${duel.chain === 2 ? ' — one more draws a card' : ' — same sigil again for +2'}`
-    : 'CHAIN: play one house twice for +2, three times to draw';
+  el('chain-meter').innerHTML = chainHtml(duel);
   el('duel-log').textContent = duel.log;
   el('pile-counts').textContent = `DECK ${duel.you.deck.length} · DISCARD ${duel.you.discard.length} · RIVALS FELLED ${campaign.wins} / 5`;
 
@@ -128,7 +170,7 @@ export function renderTable(campaign, options) {
   const youPlate = el('you-plate');
   youPlate.className = 'plate you';
   youPlate.innerHTML = plateHtml('You, the Sigilbearer', 'Four houses, one hand', duel.you,
-    `<div class="energy-row">ENERGY ${duel.you.energy}/${duel.you.maxEnergy} ${pips}</div>`);
+    `<div class="energy-row">ENERGY ${duel.you.energy}/${duel.you.maxEnergy} ${pips}</div>${relicsHtml(campaign)}`);
 
   const handNode = el('your-hand');
   const handCount = duel.you.hand.length;
@@ -136,22 +178,32 @@ export function renderTable(campaign, options) {
   handNode.innerHTML = handHtml(duel, opts.focusedIndex, opts.freshDeal);
 }
 
-export function spawnFloater(text, color, x, y) {
-  const node = document.createElement('div');
-  node.className = 'floater';
-  node.textContent = text;
-  node.style.color = color;
-  node.style.left = `${x}px`;
-  node.style.top = `${y}px`;
-  el('floater-layer').appendChild(node);
-  setTimeout(() => node.remove(), 1200);
-}
-
-export function shakePlate(side) {
-  const node = el(side === 'foe' ? 'foe-plate' : 'you-plate');
-  node.classList.remove('shaking');
-  void node.offsetWidth;
-  node.classList.add('shaking');
+// The draft row on the win screen: three rewards face up, numbered for
+// the keyboard. Cards show their full face; relics show mark and rule.
+function draftHtml(campaign) {
+  if (!campaign.draftOffers) return '';
+  const offers = campaign.draftOffers.map((offer, index) => {
+    if (offer.type === 'card') {
+      const card = CARD_BY_ID[offer.id];
+      return `<div class="draft-pick" data-draft="${index}" role="button" aria-label="Take ${card.name}">
+        <span class="hand-key draft-key">${index + 1}</span>
+        <div class="${cardClass(card)}">${cardFaceHtml(card, { kindMark: KIND_MARK[card.kind] })}</div>
+        <div class="draft-caption">Add to your deck</div>
+      </div>`;
+    }
+    const relic = RELIC_BY_ID[offer.id];
+    return `<div class="draft-pick" data-draft="${index}" role="button" aria-label="Take ${relic.name}">
+      <span class="hand-key draft-key">${index + 1}</span>
+      <div class="relic-card" style="border-color:${relic.color}">
+        <div class="relic-mark" style="color:${relic.color}">${relic.mark}</div>
+        <div class="relic-name">${relic.name}</div>
+        <div class="relic-kind">RELIC</div>
+        <div class="relic-text">${relic.text}</div>
+      </div>
+      <div class="draft-caption">Yours all run</div>
+    </div>`;
+  });
+  return `<div id="draft-title">CHOOSE ONE REWARD</div><div id="draft-row">${offers.join('')}</div>`;
 }
 
 export function renderEnd(campaign) {
@@ -159,13 +211,14 @@ export function renderEnd(campaign) {
   const screen = campaign.screen;
   const end = el('screen-end');
   end.classList.toggle('lost', screen === 'loss');
+  end.classList.toggle('drafting', screen === 'win');
   el('end-sigil').innerHTML = sigilSvg(screen === 'loss' ? duel.rival.sigil : 'ember');
   el('end-title').textContent = screen === 'loss' ? 'DEFEAT' : screen === 'champion' ? 'CHAMPION' : 'VICTORY';
   el('end-line').textContent = screen === 'loss'
     ? `${duel.rival.name} keeps the table. Your sigils scatter, for now.`
     : screen === 'champion'
       ? 'All five rivals felled. The four houses answer to you.'
-      : `${duel.rival.name} is felled. Life mended +12 for the next duel.`;
+      : `${duel.rival.name} is felled. Life mended +9. Take one reward, then face the next rival.`;
   const stats = [
     [campaign.score, 'SCORE'],
     [`${campaign.wins} / 5`, 'RIVALS FELLED'],
@@ -174,7 +227,10 @@ export function renderEnd(campaign) {
   ];
   el('end-stats').innerHTML = stats.map(([value, label]) =>
     `<div class="stat-box"><div class="stat-value">${value}</div><div class="stat-label">${label}</div></div>`).join('');
-  el('end-button').textContent = screen === 'loss' ? 'TRY AGAIN' : screen === 'champion' ? 'PLAY AGAIN' : 'NEXT RIVAL →';
+  el('draft-zone').innerHTML = screen === 'win' ? draftHtml(campaign) : '';
+  const button = el('end-button');
+  button.classList.toggle('hidden', screen === 'win');
+  button.textContent = screen === 'loss' ? 'TRY AGAIN' : 'PLAY AGAIN';
   el('confetti-layer').innerHTML = screen === 'loss' ? '' : confettiHtml();
 }
 

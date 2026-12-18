@@ -14,9 +14,11 @@
     <p id="game-subtitle">DUEL OF THE FOUR HOUSES</p>
     <div id="title-cards"></div>
     <div id="how-to-play">
-      <p><b>Read the intent.</b> Your rival always shows its next move: kind, sigil and number.</p>
+      <p><b>Read the intent.</b> Your rival always shows its next move: kind, sigil and number. Each rival also has a trait that bends one rule.</p>
       <p><b>Counter by sigil.</b> Tide douses Ember, Ember burns Thorn, Thorn snags Gale, Gale scatters Tide. A countering strike deals <b>+3</b>.</p>
       <p><b>Chain one house.</b> Same sigil twice in a turn adds <b>+2</b> power. Three in a row draws a card.</p>
+      <p><b>Stack status.</b> ♨ Burn ticks each turn, ✚ Regen mends, ▼ Weaken shaves the intent, ✜ Thorns bites strikers. Some strikes hit harder per stack.</p>
+      <p><b>Draft after every win.</b> Pick 1 of 3 rewards: a rare card for your deck, or a relic for the run.</p>
       <p><b>Fell five rivals.</b> Life carries over, mended a little between duels. Keys 1–7 play, Space ends the turn.</p>
     </div>
     <button id="start-button" class="big-button">START THE DUEL</button>
@@ -54,7 +56,7 @@
       <div id="your-hand"></div>
       <div id="turn-controls">
         <button id="end-turn-button">END<br>TURN</button>
-        <div id="controls-hint">Click a card, or keys 1–7.<br>Space ends the turn.</div>
+        <div id="controls-hint">Click, or keys 1–7.<br>Space ends turn.</div>
       </div>
     </div>
     <div id="floater-layer"></div>
@@ -65,6 +67,7 @@
     <h1 id="end-title">VICTORY</h1>
     <p id="end-line"></p>
     <div id="end-stats"></div>
+    <div id="draft-zone"></div>
     <button id="end-button" class="big-button">NEXT RIVAL</button>
     <div id="confetti-layer"></div>
   </section>

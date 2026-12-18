@@ -1,15 +1,20 @@
 // Duel rules, no DOM. The screen renders this state and the headless
 // playtest drives the same functions, so what is tested is what ships.
 //
-// A turn: you hold energy and a hand. Playing a card of the same sigil as
-// the last one this turn adds +2 power (the chain); a third in a row also
-// draws a card (sigil surge). A strike whose sigil beats the rival's
-// telegraphed intent sigil deals +3 (counter). End the turn and the rival
-// does exactly what its intent banner promised, then shows the next one.
+// A turn: you hold energy and a hand. Playing a card of the same sigil
+// as the last one this turn adds power (the chain); a third in a row
+// also draws a card (sigil surge). A strike whose sigil beats the
+// rival's telegraphed intent sigil deals +3 (counter). Status stacks
+// tick over turns: Burn and Regen fire and fade, Weaken shaves the
+// shown intent, Thorns bites strikers. End the turn and the rival does
+// exactly what its intent banner promised, trait and all, then shows
+// the next one. Fell a rival and the draft offers three rewards.
 
 import { CARD_BY_ID, RIVALS, buildDeckList } from './cards.js';
 import { makeRng, shuffleInPlace, drawCards } from './rng-deck.js';
 import { chooseIntent, counterBonus } from './opponent-ai.js';
+import { emptyStatus, addStatus, statusStacks, tickStatuses, fadeWeaken, thornsBite } from './status-effects.js';
+import { offerDraft, hasRelic } from './draft.js';
 
 export function newCampaign(seed) {
   return {
@@ -19,10 +24,20 @@ export function newCampaign(seed) {
     score: 0,
     wins: 0,
     totals: { counters: 0, damageDealt: 0 },
+    maxLife: 30,
     lifeCarry: 30,
+    deckList: buildDeckList(),
+    relics: [],
+    draftOffers: null,
+    draftLog: '',
     screen: 'title',
     duel: null,
   };
+}
+
+function baseEnergy(campaign, turn) {
+  const growth = Math.min(6, 3 + Math.floor((turn - 1) / 2));
+  return growth + (hasRelic(campaign, 'kindled-heart') ? 1 : 0);
 }
 
 export function startDuel(campaign) {
@@ -30,25 +45,29 @@ export function startDuel(campaign) {
   const rng = campaign.rng;
   const you = {
     life: campaign.lifeCarry,
-    maxLife: 30,
+    maxLife: campaign.maxLife,
     shield: 0,
-    energy: 3,
-    maxEnergy: 3,
-    deck: shuffleInPlace(buildDeckList(), rng),
+    energy: baseEnergy(campaign, 1),
+    maxEnergy: baseEnergy(campaign, 1),
+    status: emptyStatus(),
+    deck: shuffleInPlace(campaign.deckList.slice(), rng),
     hand: [],
     discard: [],
   };
+  if (hasRelic(campaign, 'briar-sigil')) addStatus(you, 'thorns', 3);
   drawCards(you, 5, rng);
+  const foe = { life: rival.life, maxLife: rival.life, shield: 0, handCount: 5, status: emptyStatus() };
+  if (rival.trait.id === 'briarhide') addStatus(foe, 'thorns', 2);
   const duel = {
     rival,
     you,
-    foe: { life: rival.life, maxLife: rival.life, shield: 0, handCount: 5 },
+    foe,
     turn: 1,
     chain: 0,
     lastSigil: null,
-    weakened: 0,
+    lastSigilEver: null,
     intent: null,
-    log: `${rival.name} steps onto the felt. Read the intent, then counter it.`,
+    log: `${rival.name} steps onto the felt. Trait: ${rival.trait.text}.`,
     lastPlayed: null,
     lastFoeCard: null,
     over: null,
@@ -60,19 +79,58 @@ export function startDuel(campaign) {
   return duel;
 }
 
+// Shield soaks first unless the hit pierces. Reports how much reached
+// life and whether the shield broke, so the screen can shatter it.
 function hurt(target, amount, pierce) {
   let left = amount;
+  let soaked = 0;
+  const hadShield = target.shield > 0;
   if (!pierce && target.shield > 0) {
-    const soaked = Math.min(target.shield, left);
+    soaked = Math.min(target.shield, left);
     target.shield -= soaked;
     left -= soaked;
   }
   target.life = Math.max(0, target.life - left);
-  return left;
+  return { dealt: left, soaked, brokeShield: hadShield && target.shield === 0 && soaked > 0 };
 }
 
 export function playableCards(duel) {
   return duel.you.hand.map((id, index) => ({ id, index, ok: CARD_BY_ID[id].cost <= duel.you.energy }));
+}
+
+// The number the intent banner shows: raw power shaved by Weaken.
+export function shownIntentPower(duel) {
+  return Math.max(0, duel.intent.power - statusStacks(duel.foe, 'weaken'));
+}
+
+function applyExtras(campaign, card, events, notes) {
+  const duel = campaign.duel;
+  const you = duel.you;
+  for (const extra of card.extras) {
+    if (extra.startsWith('draw')) drawCards(you, Number(extra.slice(4)), campaign.rng);
+    else if (extra === 'surge1') you.energy += 1;
+    else if (extra.startsWith('mend')) {
+      const amount = Math.min(you.maxLife - you.life, Number(extra.slice(4)));
+      you.life += amount;
+      if (amount > 0) events.push({ type: 'mend', side: 'you', amount });
+    } else if (extra.startsWith('burn')) {
+      const stacks = addStatus(duel.foe, 'burn', Number(extra.slice(4)));
+      events.push({ type: 'status', side: 'foe', key: 'burn', stacks });
+      notes.push(`Burn ${stacks} on the rival`);
+    } else if (extra.startsWith('regen')) {
+      const stacks = addStatus(you, 'regen', Number(extra.slice(5)));
+      events.push({ type: 'status', side: 'you', key: 'regen', stacks });
+      notes.push(`Regen ${stacks} on you`);
+    } else if (extra.startsWith('weaken')) {
+      const stacks = addStatus(duel.foe, 'weaken', Number(extra.slice(6)));
+      events.push({ type: 'status', side: 'foe', key: 'weaken', stacks });
+      notes.push(`intent weakened to ${shownIntentPower(duel)}`);
+    } else if (extra.startsWith('thorns')) {
+      const stacks = addStatus(you, 'thorns', Number(extra.slice(6)));
+      events.push({ type: 'status', side: 'you', key: 'thorns', stacks });
+      notes.push(`Thorns ${stacks} up`);
+    }
+  }
 }
 
 // Plays hand[index]. Returns an event list the screen animates, or null
@@ -94,7 +152,9 @@ export function playCard(campaign, index) {
   const chained = duel.lastSigil === card.sigil;
   duel.chain = chained ? duel.chain + 1 : 1;
   duel.lastSigil = card.sigil;
-  const chainBonus = chained ? 2 : 0;
+  duel.lastSigilEver = card.sigil;
+  const chainStep = hasRelic(campaign, 'twin-sigil') ? 3 : 2;
+  const chainBonus = chained ? chainStep : 0;
   if (chained) duel.stats.chains += 1;
 
   const events = [{ type: 'play', card: id, chain: duel.chain }];
@@ -106,15 +166,29 @@ export function playCard(campaign, index) {
     if (counter > 0) {
       power += counter;
       duel.stats.counters += 1;
+      events.push({ type: 'counter' });
       notes.push('COUNTER +3');
     }
-    const pierce = card.extra === 'pierce';
-    const dealt = hurt(duel.foe, power, pierce);
-    duel.stats.damageDealt += dealt;
-    events.push({ type: 'damage', side: 'foe', amount: power, dealt });
+    if (card.combo) {
+      const stacks = statusStacks(duel.foe, card.combo);
+      const comboBonus = Math.min(8, stacks * 2);
+      if (comboBonus > 0) {
+        power += comboBonus;
+        notes.push(`+${comboBonus} from ${card.combo} stacks`);
+      }
+    }
+    const pierce = card.extras.includes('pierce');
+    const hit = hurt(duel.foe, power, pierce);
+    duel.stats.damageDealt += hit.dealt;
+    events.push({ type: 'damage', side: 'foe', amount: power, dealt: hit.dealt, brokeShield: hit.brokeShield });
     notes.push(`hits for ${power}`);
-    if (card.extra === 'drain') {
-      const mended = Math.min(you.maxLife - you.life, Math.ceil(dealt / 2));
+    const bite = thornsBite(duel.foe, you);
+    if (bite > 0) {
+      events.push({ type: 'thorns', side: 'you', amount: bite });
+      notes.push(`thorns bite you for ${bite}`);
+    }
+    if (card.extras.includes('drain')) {
+      const mended = Math.min(you.maxLife - you.life, Math.ceil(hit.dealt / 2));
       you.life += mended;
       if (mended > 0) events.push({ type: 'mend', side: 'you', amount: mended });
     }
@@ -129,16 +203,7 @@ export function playCard(campaign, index) {
     notes.push(`mend ${mended}`);
   }
 
-  if (card.extra === 'draw1') drawCards(you, 1, campaign.rng);
-  if (card.extra === 'draw2') drawCards(you, 2, campaign.rng);
-  if (card.extra === 'mend4') you.life = Math.min(you.maxLife, you.life + 4);
-  if (card.extra === 'surge1') { you.energy += 1; drawCards(you, card.kind === 'trick' ? 1 : 0, campaign.rng); }
-  if (card.extra && card.extra.startsWith('weaken')) {
-    const amount = Number(card.extra.slice(6));
-    duel.weakened += amount;
-    notes.push(`foe weakened ${amount}`);
-    if (card.kind === 'trick') drawCards(you, 1, campaign.rng);
-  }
+  applyExtras(campaign, card, events, notes);
 
   if (duel.chain >= 3) {
     drawCards(you, 1, campaign.rng);
@@ -149,27 +214,39 @@ export function playCard(campaign, index) {
   }
 
   duel.lastPlayed = id;
-  duel.log = `${card.name} ${notes.join(', ')}.`;
+  duel.log = `${card.name} ${notes.length ? notes.join(', ') : 'played'}.`;
   campaign.score += power * 10 + (chained ? 25 : 0);
 
   if (duel.foe.life <= 0) finishDuel(campaign, 'win', events);
+  else if (you.life <= 0) finishDuel(campaign, 'loss', events);
   return events;
 }
 
-// Ends your turn: the rival performs its telegraphed intent, then a new
-// turn starts with more energy and a fresh intent to read.
+// Ends your turn: the rival performs its telegraphed intent, status
+// stacks tick on both sides, then a new turn starts with fresh energy,
+// fresh cards and a fresh intent to read.
 export function endTurn(campaign) {
   const duel = campaign.duel;
   if (!duel || duel.over) return null;
   const events = [];
   const intent = duel.intent;
-  const power = Math.max(0, intent.power - duel.weakened);
+  const power = shownIntentPower(duel);
   duel.lastFoeCard = { kind: intent.kind, sigil: intent.sigil, power };
 
   if (intent.kind === 'strike') {
-    const dealt = hurt(duel.you, power, false);
-    events.push({ type: 'damage', side: 'you', amount: power, dealt });
-    duel.log = `${duel.rival.name} strikes for ${power}${dealt < power ? ', your guard soaks the rest' : ''}.`;
+    const hit = hurt(duel.you, power, false);
+    events.push({ type: 'damage', side: 'you', amount: power, dealt: hit.dealt, brokeShield: hit.brokeShield });
+    duel.log = `${duel.rival.name} strikes for ${power}${hit.soaked > 0 ? ', your guard soaks the rest' : ''}.`;
+    if (duel.rival.trait.id === 'kindled' && power > 0) {
+      const stacks = addStatus(duel.you, 'burn', 1);
+      events.push({ type: 'status', side: 'you', key: 'burn', stacks });
+      duel.log += ' Sparks catch: Burn 1 on you.';
+    }
+    const bite = thornsBite(duel.you, duel.foe);
+    if (bite > 0) {
+      events.push({ type: 'thorns', side: 'foe', amount: bite });
+      duel.log += ` Your thorns bite back for ${bite}.`;
+    }
   } else if (intent.kind === 'guard') {
     duel.foe.shield += power;
     events.push({ type: 'guard', side: 'foe', amount: power });
@@ -187,22 +264,41 @@ export function endTurn(campaign) {
     duel.log = `The hex drains ${drained} life straight through your guard.`;
   }
 
-  duel.weakened = 0;
+  fadeWeaken(duel.foe);
   duel.chain = 0;
   duel.lastSigil = null;
 
+  // The rival's own stacks tick after it acts. Burn can finish it here,
+  // which is the whole point of setting the fire early.
+  events.push(...tickStatuses(duel.foe, 'foe'));
+  if (duel.foe.life <= 0) {
+    finishDuel(campaign, 'win', events);
+    return events;
+  }
   if (duel.you.life <= 0) {
     finishDuel(campaign, 'loss', events);
     return events;
   }
 
   duel.turn += 1;
-  duel.you.maxEnergy = Math.min(6, 3 + Math.floor((duel.turn - 1) / 2));
+  duel.you.maxEnergy = baseEnergy(campaign, duel.turn);
   duel.you.energy = duel.you.maxEnergy;
   duel.you.shield = Math.floor(duel.you.shield / 2);
   duel.foe.shield = Math.floor(duel.foe.shield / 2);
+  if (duel.rival.trait.id === 'armored') {
+    duel.foe.shield += 4;
+    events.push({ type: 'guard', side: 'foe', amount: 4, trait: true });
+  }
   duel.foe.handCount = 3 + Math.floor(campaign.rng() * 4);
-  drawCards(duel.you, 2, campaign.rng);
+  drawCards(duel.you, hasRelic(campaign, 'deep-satchel') ? 3 : 2, campaign.rng);
+
+  // Your stacks tick as your turn opens, before you spend anything.
+  events.push(...tickStatuses(duel.you, 'you'));
+  if (duel.you.life <= 0) {
+    finishDuel(campaign, 'loss', events);
+    return events;
+  }
+
   duel.intent = chooseIntent(duel, campaign.rng);
   events.push({ type: 'newTurn', turn: duel.turn });
   return events;
@@ -216,8 +312,13 @@ function finishDuel(campaign, result, events) {
   if (result === 'win') {
     campaign.wins += 1;
     campaign.score += 500 + duel.you.life * 20;
-    campaign.lifeCarry = Math.min(30, duel.you.life + 12);
-    campaign.screen = campaign.rivalIndex >= RIVALS.length - 1 ? 'champion' : 'win';
+    campaign.lifeCarry = Math.min(campaign.maxLife, duel.you.life + 9);
+    if (campaign.rivalIndex >= RIVALS.length - 1) {
+      campaign.screen = 'champion';
+    } else {
+      campaign.screen = 'win';
+      offerDraft(campaign);
+    }
   } else {
     campaign.screen = 'loss';
   }

@@ -1,7 +1,12 @@
 // Sigilfall entry point: campaign flow, event animation, stage scaling.
+// Rules settle in duel-state.js; this file turns their event list into
+// sound, floaters and card flight, and routes the draft pick.
 
 import { newCampaign, startDuel, playCard, endTurn, nextRival, restartCampaign } from './duel-state.js';
-import { renderTitle, renderTable, renderEnd, showScreen, spawnFloater, shakePlate } from './render-table.js';
+import { pickDraft } from './draft.js';
+import { renderTitle, renderTable, renderEnd, showScreen } from './render-table.js';
+import { flyPlayedCard, spawnFloater, flashPlate, shatterGuard, pulseChain, sigilBurst } from './fx.js';
+import { STATUS_DEFS } from './status-effects.js';
 import { bindInput } from './input.js';
 import { playSound, toggleMute, isMuted } from './audio.js';
 import { stageShot } from './stage-shots.js';
@@ -33,26 +38,55 @@ function draw(freshDeal) {
   }
 }
 
+const PLATE_SPOT = { foe: [150, 128], you: [150, 566] };
+
 function animateEvents(events) {
   for (const event of events || []) {
-    if (event.type === 'play') playSound('snap');
-    if (event.type === 'damage' && event.side === 'foe') {
-      playSound('hit');
-      shakePlate('foe');
-      spawnFloater(`-${event.amount}`, '#ff8a5c', 170, 120);
+    if (event.type === 'play') {
+      playSound(event.chain >= 2 ? 'chain' : 'snap');
+      if (event.chain >= 2) pulseChain();
     }
-    if (event.type === 'damage' && event.side === 'you') {
-      playSound('hit');
-      shakePlate('you');
-      spawnFloater(`-${event.amount}`, '#ff5a6e', 170, 470);
+    if (event.type === 'counter') {
+      playSound('counter');
+      spawnFloater('COUNTER +3', '#ffd257', 520, 300, true);
     }
-    if (event.type === 'mend') {
-      playSound('mend');
-      spawnFloater(`+${event.amount} ♥`, '#7be495', event.side === 'foe' ? 170 : 170, event.side === 'foe' ? 120 : 470);
+    if (event.type === 'damage') {
+      playSound('hit');
+      flashPlate(event.side, 'hit');
+      const [x, y] = PLATE_SPOT[event.side];
+      spawnFloater(`-${event.amount}`, event.side === 'foe' ? '#ff8a5c' : '#ff5a6e', x, y, event.amount >= 10);
+      if (event.brokeShield) { playSound('shatter'); shatterGuard(event.side); }
+    }
+    if (event.type === 'thorns') {
+      playSound('thorns');
+      flashPlate(event.side, 'hit');
+      const [x, y] = PLATE_SPOT[event.side];
+      spawnFloater(`✜ -${event.amount}`, '#54d96a', x + 130, y + 34);
+    }
+    if (event.type === 'burnTick') {
+      playSound('burn');
+      flashPlate(event.side, 'hit');
+      const [x, y] = PLATE_SPOT[event.side];
+      spawnFloater(`♨ -${event.amount}`, '#ff8a3c', x + 130, y);
+    }
+    if (event.type === 'regenTick' || event.type === 'mend') {
+      playSound(event.type === 'mend' ? 'mend' : 'regen');
+      flashPlate(event.side, 'mend');
+      const [x, y] = PLATE_SPOT[event.side];
+      spawnFloater(`+${event.amount} ♥`, '#7be495', x, y);
+    }
+    if (event.type === 'status') {
+      const def = STATUS_DEFS[event.key];
+      playSound(event.key === 'burn' ? 'burn' : event.key === 'regen' ? 'regen' : event.key === 'thorns' ? 'thorns' : 'chain');
+      const [x, y] = PLATE_SPOT[event.side];
+      spawnFloater(`${def.mark} ${def.name} ×${event.stacks}`, def.color, x + 40, y + 64);
     }
     if (event.type === 'guard') playSound('guard');
-    if (event.type === 'surge') spawnFloater('SIGIL SURGE', '#ffd257', 520, 330);
-    if (event.type === 'over') playSound(event.result === 'win' ? 'win' : 'loss');
+    if (event.type === 'surge') spawnFloater('SIGIL SURGE', '#ffd257', 500, 330, true);
+    if (event.type === 'over') {
+      playSound(event.result === 'win' ? 'win' : 'loss');
+      if (event.result === 'win') setTimeout(sigilBurst, 120);
+    }
   }
 }
 
@@ -72,10 +106,34 @@ const handlers = {
   },
   playCard(index) {
     if (busy || campaign.screen !== 'table') return;
+    const handNode = document.getElementById('your-hand');
+    const cardNode = handNode.children[index];
+    const fromRect = cardNode ? cardNode.getBoundingClientRect() : null;
+    const cardHtml = cardNode ? cardNode.outerHTML : null;
     const events = playCard(campaign, index);
     if (!events) { playSound('denied'); return; }
     focusedIndex = index;
     afterAction(events);
+    if (campaign.screen === 'table' && fromRect) {
+      const slotCard = document.querySelector('#you-slot .card');
+      const stageRect = document.getElementById('stage').getBoundingClientRect();
+      if (slotCard) flyPlayedCard(cardHtml, fromRect, slotCard.getBoundingClientRect(), stageRect);
+    }
+  },
+  pickDraft(index) {
+    if (campaign.screen !== 'win') return;
+    const line = pickDraft(campaign, index);
+    if (!line) { playSound('denied'); return; }
+    campaign.draftLog = line;
+    playSound('draft');
+    nextRival(campaign);
+    campaign.duel.log = `${line} ${campaign.duel.log}`;
+    focusedIndex = 0;
+    draw(true);
+  },
+  numberKey(index) {
+    if (campaign.screen === 'win') handlers.pickDraft(index);
+    else handlers.playCard(index);
   },
   endTurn() {
     if (busy || campaign.screen !== 'table') return;
@@ -87,19 +145,15 @@ const handlers = {
   },
   endTurnOrAdvance() {
     if (campaign.screen === 'table') handlers.endTurn();
-    else handlers.advance();
+    else if (campaign.screen !== 'win') handlers.advance();
   },
   confirm() {
     if (campaign.screen === 'title') handlers.start();
     else if (campaign.screen === 'table') handlers.playCard(Math.max(0, focusedIndex));
-    else handlers.advance();
+    else if (campaign.screen !== 'win') handlers.advance();
   },
   advance() {
-    if (campaign.screen === 'win') {
-      nextRival(campaign);
-      focusedIndex = 0;
-      draw(true);
-    } else if (campaign.screen === 'loss' || campaign.screen === 'champion') {
+    if (campaign.screen === 'loss' || campaign.screen === 'champion') {
       restartCampaign(campaign);
       focusedIndex = 0;
       draw(true);
