@@ -25,11 +25,16 @@ export function counterHouseFor(intentSigil) {
 export function chooseIntent(state, rng) {
   const rival = state.rival;
   const foe = state.foe;
-  let bonus = rival.intentBonus;
-  if (rival.trait.id === 'enrage' && foe.life <= foe.maxLife / 2) bonus += 4;
+  let bonus = rival.intentBonus + (state.roadBonus || 0);
+  // The Fourfold Warden fights in phases: each new house hits harder,
+  // and its intent always shows the phase house, so the counter you
+  // need changes under you at 2/3 and 1/3 life.
+  if (rival.trait.id === 'enrage') bonus += ((state.phase || 1) - 1) * 3;
 
   let sigil;
-  if (rival.trait.id === 'mirror' && state.lastSigilEver) {
+  if (rival.trait.id === 'enrage' && state.phaseHouse) {
+    sigil = state.phaseHouse;
+  } else if (rival.trait.id === 'mirror' && state.lastSigilEver) {
     sigil = state.lastSigilEver;
   } else {
     sigil = rng() < 0.62 ? rival.sigil : SIGIL_ORDER[Math.floor(rng() * 4)];

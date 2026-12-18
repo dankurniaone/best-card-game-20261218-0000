@@ -99,24 +99,24 @@ export const RARITY_LABEL = { common: 'COMMON', rare: 'RARE', legendary: 'LEGEND
 // open: the trait chip sits on the portrait and in the intent banner.
 export const RIVALS = [
   {
-    name: 'Pell the Sparksquire', title: 'Rival I', sigil: 'ember', life: 34, intentBonus: 0, hue: '#ff7a2f',
+    name: 'Pell the Sparksquire', short: 'Pell', place: 'Spark Steps', title: 'Rival I', sigil: 'ember', life: 34, intentBonus: 0, hue: '#ff7a2f',
     trait: { id: 'kindled', name: 'KINDLED', text: 'His strikes leave Burn 1 on you' },
   },
   {
-    name: 'Mira of the Shallows', title: 'Rival II', sigil: 'tide', life: 44, intentBonus: 1, hue: '#2fb7ff',
+    name: 'Mira of the Shallows', short: 'Mira', place: 'The Shallows', title: 'Rival II', sigil: 'tide', life: 44, intentBonus: 1, hue: '#2fb7ff',
     trait: { id: 'armored', name: 'ARMORED', text: 'Gains Guard 4 at the start of your turn' },
   },
   {
-    name: 'Old Bramblethorn', title: 'Rival III', sigil: 'thorn', life: 52, intentBonus: 2, hue: '#54d96a',
+    name: 'Old Bramblethorn', short: 'Bramblethorn', place: 'Briarwood', title: 'Rival III', sigil: 'thorn', life: 52, intentBonus: 2, hue: '#54d96a',
     trait: { id: 'briarhide', name: 'BRIARHIDE', text: 'Thorns 2: your strikes bite you back' },
   },
   {
-    name: 'Vex, Herald of Gusts', title: 'Rival IV', sigil: 'gale', life: 60, intentBonus: 3, hue: '#c07bff',
+    name: 'Vex, Herald of Gusts', short: 'Vex', place: 'Gust Spire', title: 'Rival IV', sigil: 'gale', life: 60, intentBonus: 3, hue: '#c07bff',
     trait: { id: 'mirror', name: 'MIRROR GALE', text: 'Intent copies the last sigil you played' },
   },
   {
-    name: 'The Fourfold Warden', title: 'Final Rival', sigil: 'ember', life: 70, intentBonus: 5, hue: '#ffd257',
-    trait: { id: 'enrage', name: 'ENRAGE', text: 'Below half life, intents hit +4 harder' },
+    name: 'The Fourfold Warden', short: 'Fourfold Warden', place: 'Fourfold Gate', title: 'Final Rival', sigil: 'ember', life: 70, intentBonus: 5, hue: '#ffd257',
+    trait: { id: 'enrage', name: 'THREE PHASES', text: 'At 2/3 and 1/3 life it turns house (Ember, Tide, Gale), gains Guard 6 and summons a warden' },
   },
 ];
 

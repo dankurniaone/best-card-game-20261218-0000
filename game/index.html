@@ -12,14 +12,13 @@
     <div class="title-sigils" id="title-sigils"></div>
     <h1 id="game-title">SIGILFALL</h1>
     <p id="game-subtitle">DUEL OF THE FOUR HOUSES</p>
+    <div id="title-route"></div>
     <div id="title-cards"></div>
     <div id="how-to-play">
-      <p><b>Read the intent.</b> Your rival always shows its next move: kind, sigil and number. Each rival also has a trait that bends one rule.</p>
-      <p><b>Counter by sigil.</b> Tide douses Ember, Ember burns Thorn, Thorn snags Gale, Gale scatters Tide. A countering strike deals <b>+3</b>.</p>
-      <p><b>Summon wardens.</b> ♞ Warden cards stay in the lane and strike every turn, clashing with the front enemy warden first. Aim your strikes at the rival or its warden: click the lane, or press <b>T</b>.</p>
-      <p><b>Chain one house.</b> Same sigil twice in a turn adds <b>+2</b> power, and a chained warden gains +1 ⚔. Three in a row draws a card.</p>
-      <p><b>Stack status.</b> ♨ Burn ticks each turn, ✚ Regen mends, ▼ Weaken shaves the intent, ✜ Thorns bites strikers.</p>
-      <p><b>Draft, then fell five rivals.</b> After each win pick 1 of 3 rewards. Life carries over between duels. Keys 1–7 play, Space ends the turn.</p>
+      <p><b>Read the intent.</b> Your rival shows its next move first: kind, sigil, number. Counter its sigil for <b>+3</b>. Tide douses Ember, Ember burns Thorn, Thorn snags Gale, Gale scatters Tide.</p>
+      <p><b>Chain and summon.</b> One house twice adds <b>+2</b>, three times draws. ♞ Wardens hold the lane and strike each turn. Press <b>T</b> to aim strikes at the front enemy warden.</p>
+      <p><b>Walk the Oath Route.</b> Fell a rival, draft 1 of 3 rewards, then pick 1 of 3 roads to the next rival. Every road pays a boon and charges a bane.</p>
+      <p><b>The Warden turns house.</b> The final rival fights in three phases, Ember, Tide, Gale. Each phase summons a warden and changes the counter you need. Keys 1–7 play, Space ends the turn.</p>
     </div>
     <button id="start-button" class="big-button">START THE DUEL</button>
   </section>
@@ -37,20 +36,16 @@
     <div id="foe-row">
       <div id="foe-plate" class="plate"></div>
       <div id="intent-banner"></div>
-      <div id="foe-hand"></div>
+      <div id="route-box"></div>
     </div>
 
     <div id="middle-row">
-      <div id="foe-slot" class="played-slot"></div>
       <div id="table-center">
         <div id="foe-wardens" class="warden-lane" title="Click to aim your strikes"></div>
-        <div id="aim-banner"></div>
         <div id="chain-meter"></div>
         <div id="duel-log"></div>
         <div id="you-wardens" class="warden-lane"></div>
-        <div id="pile-counts"></div>
       </div>
-      <div id="you-slot" class="played-slot"></div>
     </div>
 
     <div id="you-row">
@@ -68,8 +63,10 @@
     <div id="end-sigil"></div>
     <h1 id="end-title">VICTORY</h1>
     <p id="end-line"></p>
+    <div id="end-route"></div>
     <div id="end-stats"></div>
     <div id="draft-zone"></div>
+    <div id="deck-strip"></div>
     <button id="end-button" class="big-button">NEXT RIVAL</button>
     <div id="confetti-layer"></div>
   </section>

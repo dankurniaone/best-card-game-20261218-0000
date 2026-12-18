@@ -4,6 +4,7 @@
 
 import { newCampaign, startDuel, playCard, endTurn, nextRival, restartCampaign, toggleAim } from './duel-state.js';
 import { pickDraft } from './draft.js';
+import { offerRoads, pickRoad } from './route.js';
 import { renderTitle, renderTable, renderEnd, showScreen } from './render-table.js';
 import { flyPlayedCard, spawnFloater, flashPlate, shatterGuard, pulseChain, sigilBurst } from './fx.js';
 import { STATUS_DEFS } from './status-effects.js';
@@ -27,7 +28,7 @@ fitStage();
 
 function draw(freshDeal) {
   if (campaign.screen === 'title') {
-    renderTitle();
+    renderTitle(campaign);
     showScreen('title');
   } else if (campaign.screen === 'table') {
     renderTable(campaign, { focusedIndex, freshDeal });
@@ -102,6 +103,10 @@ function animateEvents(events) {
       if (event.brokeShield) { playSound('shatter'); shatterGuard(hurtSide); }
     }
     if (event.type === 'surge') spawnFloater('SIGIL SURGE', '#ffd257', 500, 330, true);
+    if (event.type === 'phase') {
+      playSound('shatter');
+      spawnFloater(`♛ PHASE ${['I', 'II', 'III'][event.phase - 1]} · ${event.house.toUpperCase()}`, '#ffd257', 430, 210, true);
+    }
     if (event.type === 'over') {
       playSound(event.result === 'win' ? 'win' : 'loss');
       if (event.result === 'win') setTimeout(sigilBurst, 120);
@@ -149,18 +154,26 @@ const handlers = {
     }
   },
   pickDraft(index) {
+    if (campaign.screen === 'road') { handlers.pickRoad(index); return; }
     if (campaign.screen !== 'win') return;
     const line = pickDraft(campaign, index);
     if (!line) { playSound('denied'); return; }
     campaign.draftLog = line;
     playSound('draft');
+    offerRoads(campaign);
+    draw(false);
+  },
+  pickRoad(index) {
+    if (campaign.screen !== 'road') return;
+    const line = pickRoad(campaign, index);
+    if (!line) { playSound('denied'); return; }
+    playSound('deal');
     nextRival(campaign);
-    campaign.duel.log = `${line} ${campaign.duel.log}`;
     focusedIndex = 0;
     draw(true);
   },
   numberKey(index) {
-    if (campaign.screen === 'win') handlers.pickDraft(index);
+    if (campaign.screen === 'win' || campaign.screen === 'road') handlers.pickDraft(index);
     else handlers.playCard(index);
   },
   endTurn() {
@@ -173,12 +186,12 @@ const handlers = {
   },
   endTurnOrAdvance() {
     if (campaign.screen === 'table') handlers.endTurn();
-    else if (campaign.screen !== 'win') handlers.advance();
+    else if (campaign.screen !== 'win' && campaign.screen !== 'road') handlers.advance();
   },
   confirm() {
     if (campaign.screen === 'title') handlers.start();
     else if (campaign.screen === 'table') handlers.playCard(Math.max(0, focusedIndex));
-    else if (campaign.screen !== 'win') handlers.advance();
+    else if (campaign.screen !== 'win' && campaign.screen !== 'road') handlers.advance();
   },
   advance() {
     if (campaign.screen === 'loss' || campaign.screen === 'champion') {

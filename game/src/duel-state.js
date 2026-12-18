@@ -22,6 +22,61 @@ import { makeRng, shuffleInPlace, drawCards } from './rng-deck.js';
 import { chooseIntent, counterBonus } from './opponent-ai.js';
 import { emptyStatus, addStatus, statusStacks, tickStatuses, fadeWeaken, thornsBite } from './status-effects.js';
 import { offerDraft, hasRelic } from './draft.js';
+import { ROAD_BY_ID } from './route.js';
+
+// The Fourfold Warden turns house as it falls: Ember, then Tide at
+// two thirds life, then Gale at one third. Each turn of house raises
+// Guard 6, summons a warden of the new house and changes which of
+// your strikes counters its intent (opponent-ai reads phaseHouse).
+export const BOSS_PHASE_HOUSES = ['ember', 'tide', 'gale'];
+
+export function checkBossPhase(campaign, events) {
+  const duel = campaign.duel;
+  if (!duel || duel.rival.trait.id !== 'enrage' || duel.foe.life <= 0) return;
+  const phase = duel.foe.life <= duel.foe.maxLife / 3 ? 3
+    : duel.foe.life <= (duel.foe.maxLife * 2) / 3 ? 2 : 1;
+  if (phase <= duel.phase) return;
+  duel.phase = phase;
+  duel.phaseHouse = BOSS_PHASE_HOUSES[phase - 1];
+  duel.foe.shield += 6;
+  let summoned = '';
+  if (!laneFull(duel, 'foe')) {
+    const spec = RIVAL_WARDENS[duel.phaseHouse];
+    const warden = summonWarden(duel, 'foe',
+      { ...spec, atk: spec.atk + 2, hp: spec.hp + 4 }, false);
+    summoned = ` ${warden.name} ⚔${warden.atk} ♥${warden.hp} joins its lane.`;
+    events.push({ type: 'summon', side: 'foe', name: warden.name, atk: warden.atk, hp: warden.hp });
+  }
+  duel.log = `PHASE ${['I', 'II', 'III'][phase - 1]}: the Warden turns to ${duel.phaseHouse.toUpperCase()}, Guard +6.${summoned} Counter it with a new house.`;
+  events.push({ type: 'phase', phase, house: duel.phaseHouse });
+}
+
+// The road you picked after the last draft lands on this table: boon
+// and bane together, named in the opening log line.
+function applyRoad(campaign, duel) {
+  const roadId = campaign.pendingRoad;
+  campaign.pendingRoad = null;
+  duel.road = roadId;
+  duel.roadBonus = 0;
+  if (!roadId) return;
+  const road = ROAD_BY_ID[roadId];
+  if (roadId === 'ember-road') {
+    duel.foe.life += 8; duel.foe.maxLife += 8;
+    addStatus(duel.foe, 'burn', 3);
+  } else if (roadId === 'still-road') {
+    duel.you.life = Math.min(duel.you.maxLife, duel.you.life + 8);
+    duel.foe.shield += 10;
+  } else if (roadId === 'thorn-road') {
+    addStatus(duel.you, 'thorns', 3);
+    const spec = RIVAL_WARDENS.thorn;
+    summonWarden(duel, 'foe', { ...spec }, false);
+  } else if (roadId === 'gale-road') {
+    drawCards(duel.you, 2, campaign.rng);
+    duel.you.energy += 1;
+    duel.roadBonus = 2;
+  }
+  duel.log = `${road.name}: ${road.boon}. ${road.bane}. ${duel.log}`;
+}
 
 export function newCampaign(seed) {
   return {
@@ -36,6 +91,9 @@ export function newCampaign(seed) {
     deckList: buildDeckList(),
     relics: [],
     draftOffers: null,
+    roadOffers: null,
+    pendingRoad: null,
+    roadsTaken: [],
     draftLog: '',
     screen: 'title',
     duel: null,
@@ -80,11 +138,16 @@ export function startDuel(campaign) {
     lastFoeCard: null,
     wardens: emptyLanes(),
     aim: 'foe',
+    phase: 1,
+    phaseHouse: rival.trait.id === 'enrage' ? BOSS_PHASE_HOUSES[0] : null,
+    road: null,
+    roadBonus: 0,
     over: null,
     stats: { played: 0, counters: 0, chains: 0, damageDealt: 0, wardens: 0 },
   };
-  duel.intent = chooseIntent(duel, rng);
   campaign.duel = duel;
+  applyRoad(campaign, duel);
+  duel.intent = chooseIntent(duel, rng);
   campaign.screen = 'table';
   return duel;
 }
@@ -262,6 +325,7 @@ export function playCard(campaign, index) {
   duel.lastPlayed = id;
   duel.log = `${card.name} ${notes.length ? notes.join(', ') : 'played'}.`;
   campaign.score += power * 10 + (chained ? 25 : 0);
+  checkBossPhase(campaign, events);
 
   if (duel.foe.life <= 0) finishDuel(campaign, 'win', events);
   else if (you.life <= 0) finishDuel(campaign, 'loss', events);
@@ -280,6 +344,7 @@ export function endTurn(campaign) {
 
   const yourClash = wardensStrike(duel, 'you', hurtFace);
   events.push(...yourClash);
+  checkBossPhase(campaign, events);
   for (const clash of yourClash) {
     if (clash.type === 'wardenHit') duel.stats.damageDealt += clash.dealt;
   }
@@ -350,6 +415,7 @@ export function endTurn(campaign) {
   // The rival's own stacks tick after it acts. Burn can finish it here,
   // which is the whole point of setting the fire early.
   events.push(...tickStatuses(duel.foe, 'foe'));
+  checkBossPhase(campaign, events);
   if (duel.foe.life <= 0) {
     finishDuel(campaign, 'win', events);
     return events;

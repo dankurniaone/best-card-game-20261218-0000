@@ -8,6 +8,7 @@
 import { CARD_BY_ID, wardenHp } from './cards.js';
 import { newCampaign, startDuel, playCard, endTurn, nextRival, toggleAim } from './duel-state.js';
 import { pickDraft } from './draft.js';
+import { offerRoads, pickRoad } from './route.js';
 import { counterBonus } from './opponent-ai.js';
 import { statusStacks } from './status-effects.js';
 
@@ -96,7 +97,19 @@ function autoDraft(campaign) {
   };
   let best = 0;
   offers.forEach((offer, index) => { if (rank(offer) > rank(offers[best])) best = index; });
-  pickDraft(campaign, best);
+  campaign.draftLog = pickDraft(campaign, best);
+  offerRoads(campaign);
+}
+
+// Roads are picked like a person: mend when hurt, else take the wind.
+export function autoRoad(campaign) {
+  const offers = campaign.roadOffers || [];
+  const want = campaign.lifeCarry <= 16
+    ? ['still-road', 'thorn-road', 'gale-road', 'ember-road']
+    : ['gale-road', 'ember-road', 'thorn-road', 'still-road'];
+  let best = 0;
+  offers.forEach((id, index) => { if (want.indexOf(id) < want.indexOf(offers[best])) best = index; });
+  pickRoad(campaign, best);
 }
 
 // How much of the game one board shows at once: wardens facing off in
@@ -166,7 +179,7 @@ function stageTable(campaign) {
     actions.push(action);
     if (action.type === 'play') playGreedy(campaign, action.index);
     else if (action.type === 'end') endTurn(campaign);
-    else if (action.type === 'draft') { autoDraft(campaign); nextRival(campaign); }
+    else if (action.type === 'draft') { autoDraft(campaign); autoRoad(campaign); nextRival(campaign); }
   };
   let guard = 0;
   while (campaign.rivalIndex < 2 && guard < 400) {
@@ -192,7 +205,7 @@ function stageTable(campaign) {
   for (const action of actions.slice(0, bestAt)) {
     if (action.type === 'play') playGreedy(replay, action.index);
     else if (action.type === 'end') endTurn(replay);
-    else if (action.type === 'draft') { autoDraft(replay); nextRival(replay); }
+    else if (action.type === 'draft') { autoDraft(replay); autoRoad(replay); nextRival(replay); }
   }
   Object.assign(campaign, replay);
   campaign.screen = 'table';
@@ -209,12 +222,14 @@ export function stageShot(campaign, shot) {
     return;
   }
   if (shot === 'win') {
-    // Fell the first rival honestly; the screen stops on the draft.
+    // Fell the first rival honestly, draft a reward, and stop on the
+    // road choice: route, deck and the boon/bane cards in one frame.
     let guard = 0;
     while (!campaign.duel.over && guard < 60) {
       autoPlayTurn(campaign);
       guard += 1;
     }
+    if (campaign.screen === 'win') autoDraft(campaign);
     return;
   }
   if (shot === 'loss') {
@@ -224,6 +239,7 @@ export function stageShot(campaign, shot) {
     while (campaign.screen !== 'loss' && campaign.screen !== 'champion' && guard < 600) {
       if (campaign.screen === 'win') {
         autoDraft(campaign);
+        autoRoad(campaign);
         nextRival(campaign);
       } else {
         autoPlayTurn(campaign);
