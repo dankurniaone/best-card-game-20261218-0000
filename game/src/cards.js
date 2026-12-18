@@ -12,7 +12,9 @@ export const SIGILS = {
 export const SIGIL_ORDER = ['ember', 'tide', 'thorn', 'gale'];
 
 // kind: strike deals power damage, guard adds power shield, mend heals
-// power, trick does its extras only. extras: drawN, surge1 (energy),
+// power, trick does its extras only, warden summons a creature that
+// stays in the lane (power is its attack, hpN its life; see
+// wardens.js). extras: drawN, surge1 (energy),
 // pierce (ignores shield), drain (mend half the damage), mendN, and the
 // status stacks burnN / regenN / weakenN / thornsN (see status-effects.js).
 // combo names a status on the rival: the strike gains +2 per stack of it.
@@ -30,6 +32,8 @@ export const CARD_POOL = [
   card('pyre-heart', 'Pyre Heart', 'ember', 2, 'mend', 5, 'rare', ['draw1'], 'Mend 5, draw 1'),
   card('pyre-choir', 'Pyre Choir', 'ember', 2, 'strike', 4, 'rare', [], 'Strike 4, +2 per Burn', 'burn'),
   card('magma-fall', 'Magma Fall', 'ember', 3, 'strike', 11, 'legendary', ['burn2'], 'Strike 11, Burn 2'),
+  card('cinder-hound', 'Cinder Hound', 'ember', 2, 'warden', 3, 'common', ['hp6'], 'Warden 3/6: strikes each turn'),
+  card('pyre-titan', 'Pyre Titan', 'ember', 3, 'warden', 5, 'legendary', ['hp9', 'burn1'], 'Warden 5/9, Burn 1'),
 
   // Tide: weaken the intent you can see, mend through the rest.
   card('ripple-cut', 'Ripple Cut', 'tide', 1, 'strike', 4, 'common', ['draw1'], 'Strike 4, draw 1'),
@@ -40,6 +44,8 @@ export const CARD_POOL = [
   card('undertow', 'Undertow', 'tide', 2, 'strike', 6, 'rare', ['weaken3'], 'Strike 6, Weaken 3'),
   card('riptide-verdict', 'Riptide Verdict', 'tide', 2, 'strike', 5, 'rare', [], 'Strike 5, +2 per Weaken', 'weaken'),
   card('glass-wave', 'Glass Wave', 'tide', 3, 'strike', 10, 'legendary', ['weaken3'], 'Strike 10, Weaken 3'),
+  card('foam-serpent', 'Foam Serpent', 'tide', 2, 'warden', 2, 'common', ['hp8'], 'Warden 2/8: strikes each turn'),
+  card('drowned-leviathan', 'Old Leviathan', 'tide', 3, 'warden', 4, 'rare', ['hp12'], 'Warden 4/12: strikes each turn'),
 
   // Thorn: guard up, grow thorns, let the rival hurt itself.
   card('briar-spike', 'Briar Spike', 'thorn', 1, 'strike', 5, 'common', [], 'Strike 5'),
@@ -50,6 +56,8 @@ export const CARD_POOL = [
   card('sap-heart', 'Sap Heart', 'thorn', 2, 'trick', 0, 'rare', ['regen3', 'draw1'], 'Regen 3, draw 1'),
   card('thorn-lash', 'Thorn Lash', 'thorn', 2, 'strike', 6, 'rare', ['drain'], 'Strike 6, mend half'),
   card('old-growth', 'Old Growth', 'thorn', 3, 'guard', 8, 'legendary', ['mend4', 'thorns2'], 'Guard 8, mend 4, Thorns 2'),
+  card('briar-stag', 'Briar Stag', 'thorn', 2, 'warden', 2, 'common', ['hp9'], 'Warden 2/9: strikes each turn'),
+  card('elder-treant', 'Elder Treant', 'thorn', 3, 'warden', 3, 'rare', ['hp14', 'thorns2'], 'Warden 3/14, Thorns 2'),
 
   // Gale: pierce guards, shave intents, ward the wind itself.
   card('gust-dagger', 'Gust Dagger', 'gale', 1, 'strike', 4, 'common', ['pierce'], 'Strike 4, pierces'),
@@ -60,12 +68,30 @@ export const CARD_POOL = [
   card('second-breath', 'Second Breath', 'gale', 2, 'mend', 5, 'rare', ['surge1'], 'Mend 5, +1 energy'),
   card('storm-ward', 'Storm Ward', 'gale', 2, 'guard', 6, 'rare', ['thorns2'], 'Guard 6, Thorns 2'),
   card('tempest-crown', 'Tempest Crown', 'gale', 4, 'strike', 14, 'legendary', ['draw1'], 'Strike 14, draw 1'),
+  card('zephyr-hawk', 'Zephyr Hawk', 'gale', 2, 'warden', 4, 'common', ['hp4'], 'Warden 4/4: strikes each turn'),
+  card('storm-roc', 'Storm Roc', 'gale', 3, 'warden', 6, 'rare', ['hp6'], 'Warden 6/6: strikes each turn'),
 ];
 
 export const CARD_BY_ID = Object.fromEntries(CARD_POOL.map((c) => [c.id, c]));
 
-export const KIND_LABEL = { strike: 'STRIKE', guard: 'GUARD', mend: 'MEND', trick: 'TRICK' };
-export const KIND_MARK = { strike: '⚔', guard: '⛨', mend: '✚', trick: '✦' };
+export const KIND_LABEL = { strike: 'STRIKE', guard: 'GUARD', mend: 'MEND', trick: 'TRICK', warden: 'WARDEN' };
+export const KIND_MARK = { strike: '⚔', guard: '⛨', mend: '✚', trick: '✦', warden: '♞' };
+
+// Life printed on a warden card, from its hpN extra.
+export function wardenHp(card) {
+  const extra = card.extras.find((e) => e.startsWith('hp'));
+  return extra ? Number(extra.slice(2)) : 1;
+}
+
+// What each rival summons when its intent says so: one beast per
+// house, scaled by the rival in duel-state. Named like the player's
+// wardens so the lane reads the same from both sides.
+export const RIVAL_WARDENS = {
+  ember: { id: 'rival-cinder-hound', name: 'Cinder Hound', sigil: 'ember', atk: 3, hp: 6 },
+  tide: { id: 'rival-foam-serpent', name: 'Foam Serpent', sigil: 'tide', atk: 2, hp: 8 },
+  thorn: { id: 'rival-briar-stag', name: 'Briar Stag', sigil: 'thorn', atk: 2, hp: 9 },
+  gale: { id: 'rival-zephyr-hawk', name: 'Zephyr Hawk', sigil: 'gale', atk: 4, hp: 4 },
+};
 export const RARITY_LABEL = { common: 'COMMON', rare: 'RARE', legendary: 'LEGENDARY' };
 
 // The five rivals, weakest first. Each favours one sigil so the intent

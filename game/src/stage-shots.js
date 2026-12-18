@@ -1,11 +1,12 @@
 // Screenshot staging by honest play. Each ?shot= state is reached by
 // running the real duel rules with a greedy auto-player (or a passive
 // one for the loss), never by writing numbers into the page. The table
-// shot stops mid-turn once the board is rich: status stacks up, a chain
-// running, a counter in hand. The win shot stops on the draft offer.
+// shot stops mid-turn once the board is rich: wardens in both lanes,
+// status stacks up, a chain running, a counter in hand. The win shot
+// stops on the draft offer.
 
-import { CARD_BY_ID } from './cards.js';
-import { newCampaign, startDuel, playCard, endTurn, nextRival } from './duel-state.js';
+import { CARD_BY_ID, wardenHp } from './cards.js';
+import { newCampaign, startDuel, playCard, endTurn, nextRival, toggleAim } from './duel-state.js';
 import { pickDraft } from './draft.js';
 import { counterBonus } from './opponent-ai.js';
 import { statusStacks } from './status-effects.js';
@@ -20,7 +21,15 @@ export function greedyChoice(campaign) {
   duel.you.hand.forEach((id, index) => {
     const card = CARD_BY_ID[id];
     if (card.cost > duel.you.energy) return;
+    if (card.kind === 'warden' && duel.wardens.you.length >= 3) return;
     let score = card.power + (duel.lastSigil === card.sigil ? 2 : 0);
+    if (card.kind === 'warden') {
+      // A warden swings every turn it lives and walls the lane: worth
+      // roughly two strikes, less when the rival is about to fall.
+      score = card.power * 2.1 + wardenHp(card) * 0.55
+        + (duel.lastSigil === card.sigil ? 1.5 : 0)
+        - (duel.foe.life <= 10 ? 5 : 0);
+    }
     if (card.kind === 'strike') {
       score += counterBonus(card.sigil, duel.intent.sigil);
       if (card.combo) score += Math.min(8, statusStacks(duel.foe, card.combo) * 2);
@@ -43,12 +52,35 @@ export function greedyChoice(campaign) {
   return best;
 }
 
+// Aim like a person: fell the front rival warden when a strike in hand
+// can finish it and it swings hard, otherwise race the rival. Uses the
+// same toggleAim the T key uses, so staging plays by the real rules.
+export function chooseAim(campaign, card) {
+  const duel = campaign.duel;
+  const front = duel.wardens.foe[0];
+  if (!front || !card || card.kind !== 'strike') {
+    if (duel.aim === 'warden') toggleAim(campaign);
+    return;
+  }
+  const lethal = card.power + 3 >= front.hp;
+  const worthKilling = front.atk >= 3 || duel.wardens.you.length > 0;
+  const wantWarden = lethal && worthKilling && duel.foe.life > card.power + 3;
+  if (wantWarden && duel.aim !== 'warden') toggleAim(campaign);
+  if (!wantWarden && duel.aim === 'warden') toggleAim(campaign);
+}
+
+export function playGreedy(campaign, index) {
+  const card = CARD_BY_ID[campaign.duel.you.hand[index]];
+  chooseAim(campaign, card);
+  return playCard(campaign, index);
+}
+
 export function autoPlayTurn(campaign) {
   let guard = 0;
   while (!campaign.duel.over && guard < 12) {
     const index = greedyChoice(campaign);
     if (index < 0) break;
-    playCard(campaign, index);
+    playGreedy(campaign, index);
     guard += 1;
   }
   if (!campaign.duel.over) endTurn(campaign);
@@ -67,10 +99,11 @@ function autoDraft(campaign) {
   pickDraft(campaign, best);
 }
 
-// How much of the game one board shows at once: status chips on both
-// plates, a chain running, a counter glowing in hand, drafted rares
-// and relics on show, a strike intent worth reading. Both life totals
-// must still be chunky; a corpse makes a poor cover.
+// How much of the game one board shows at once: wardens facing off in
+// both lanes, status chips on both plates, a chain running, a counter
+// glowing in hand, drafted rares and relics on show, a strike or
+// summon intent worth reading. Both life totals must still be chunky;
+// a corpse makes a poor cover.
 function boardScore(campaign) {
   const duel = campaign.duel;
   if (!duel || duel.over || campaign.screen !== 'table') return -Infinity;
@@ -83,9 +116,12 @@ function boardScore(campaign) {
   });
   const raresInHand = duel.you.hand.filter((id) => CARD_BY_ID[id].rarity !== 'common').length;
   let score = foeStatus * 3 + yourStatus * 3 + duel.chain * 3 + raresInHand * 2
-    + campaign.relics.length * 2 + duel.you.hand.length;
+    + campaign.relics.length * 2 + duel.you.hand.length
+    + duel.wardens.you.length * 7 + duel.wardens.foe.length * 7;
+  if (duel.wardens.you.length && duel.wardens.foe.length) score += 8;
+  if (duel.aim === 'warden') score += 4;
   if (counterInHand) score += 5;
-  if (duel.intent.kind === 'strike') score += 3;
+  if (duel.intent.kind === 'strike' || duel.intent.kind === 'summon') score += 3;
   if (duel.intent.power >= 8) score += 2;
   if (duel.foe.life < 12 || duel.you.life < 12) score -= 14;
   if (duel.you.hand.length < 4) score -= 8;
@@ -105,7 +141,9 @@ function showcaseChoice(campaign) {
   duel.you.hand.forEach((id, index) => {
     const card = CARD_BY_ID[id];
     if (card.cost > duel.you.energy) return;
+    if (card.kind === 'warden' && duel.wardens.you.length >= 3) return;
     let score = card.power * 0.5 + (duel.lastSigil === card.sigil ? 5 : 0);
+    if (card.kind === 'warden') score += 11;
     for (const extra of card.extras) {
       if (extra.startsWith('burn') || extra.startsWith('weaken')
         || extra.startsWith('regen') || extra.startsWith('thorns')) score += 9;
@@ -126,7 +164,7 @@ function stageTable(campaign) {
   const actions = [];
   const act = (action) => {
     actions.push(action);
-    if (action.type === 'play') playCard(campaign, action.index);
+    if (action.type === 'play') playGreedy(campaign, action.index);
     else if (action.type === 'end') endTurn(campaign);
     else if (action.type === 'draft') { autoDraft(campaign); nextRival(campaign); }
   };
@@ -152,7 +190,7 @@ function stageTable(campaign) {
   const replay = newCampaign(campaign.seed);
   startDuel(replay);
   for (const action of actions.slice(0, bestAt)) {
-    if (action.type === 'play') playCard(replay, action.index);
+    if (action.type === 'play') playGreedy(replay, action.index);
     else if (action.type === 'end') endTurn(replay);
     else if (action.type === 'draft') { autoDraft(replay); nextRival(replay); }
   }

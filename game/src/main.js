@@ -2,7 +2,7 @@
 // Rules settle in duel-state.js; this file turns their event list into
 // sound, floaters and card flight, and routes the draft pick.
 
-import { newCampaign, startDuel, playCard, endTurn, nextRival, restartCampaign } from './duel-state.js';
+import { newCampaign, startDuel, playCard, endTurn, nextRival, restartCampaign, toggleAim } from './duel-state.js';
 import { pickDraft } from './draft.js';
 import { renderTitle, renderTable, renderEnd, showScreen } from './render-table.js';
 import { flyPlayedCard, spawnFloater, flashPlate, shatterGuard, pulseChain, sigilBurst } from './fx.js';
@@ -82,6 +82,25 @@ function animateEvents(events) {
       spawnFloater(`${def.mark} ${def.name} ×${event.stacks}`, def.color, x + 40, y + 64);
     }
     if (event.type === 'guard') playSound('guard');
+    if (event.type === 'summon') {
+      playSound('draft');
+      const y = event.side === 'you' ? 452 : 252;
+      spawnFloater(`♞ ${event.name} ⚔${event.atk} ♥${event.hp}`, event.side === 'you' ? '#a8e6c3' : '#ffb59a', 470, y, true);
+    }
+    if (event.type === 'wardenClash') {
+      playSound(event.fell ? 'shatter' : 'hit');
+      const y = event.side === 'you' ? 252 : 452;
+      spawnFloater(event.fell ? `♞ ${event.target} FALLS` : `⚔ -${event.amount} ${event.target}`,
+        event.side === 'you' ? '#ffd257' : '#ff8a5c', 500, y, event.fell);
+    }
+    if (event.type === 'wardenHit') {
+      playSound('hit');
+      const hurtSide = event.side === 'you' ? 'foe' : 'you';
+      flashPlate(hurtSide, 'hit');
+      const [x, y] = PLATE_SPOT[hurtSide];
+      spawnFloater(`♞ -${event.amount}`, event.side === 'you' ? '#ffd257' : '#ff5a6e', x, y, event.amount >= 6);
+      if (event.brokeShield) { playSound('shatter'); shatterGuard(hurtSide); }
+    }
     if (event.type === 'surge') spawnFloater('SIGIL SURGE', '#ffd257', 500, 330, true);
     if (event.type === 'over') {
       playSound(event.result === 'win' ? 'win' : 'loss');
@@ -118,6 +137,15 @@ const handlers = {
       const slotCard = document.querySelector('#you-slot .card');
       const stageRect = document.getElementById('stage').getBoundingClientRect();
       if (slotCard) flyPlayedCard(cardHtml, fromRect, slotCard.getBoundingClientRect(), stageRect);
+    }
+  },
+  toggleAim() {
+    if (campaign.screen !== 'table') return;
+    if (toggleAim(campaign)) {
+      playSound('snap');
+      draw(false);
+    } else {
+      playSound('denied');
     }
   },
   pickDraft(index) {

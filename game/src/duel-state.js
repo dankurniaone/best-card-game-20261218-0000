@@ -6,11 +6,18 @@
 // also draws a card (sigil surge). A strike whose sigil beats the
 // rival's telegraphed intent sigil deals +3 (counter). Status stacks
 // tick over turns: Burn and Regen fire and fade, Weaken shaves the
-// shown intent, Thorns bites strikers. End the turn and the rival does
-// exactly what its intent banner promised, trait and all, then shows
-// the next one. Fell a rival and the draft offers three rewards.
+// shown intent, Thorns bites strikers. Warden cards summon creatures
+// into the lane between the duelists: they clash with the front enemy
+// warden at the end of their owner's turn and reach the duelist only
+// when the lane is clear. Your strikes aim at the rival or at its
+// front warden (toggleAim), and the rival summons through its intent.
+// End the turn and your wardens strike, then the rival does exactly
+// what its intent banner promised, trait and all, then its wardens
+// strike and it shows the next intent. Fell a rival and the draft
+// offers three rewards.
 
-import { CARD_BY_ID, RIVALS, buildDeckList } from './cards.js';
+import { CARD_BY_ID, RIVALS, RIVAL_WARDENS, buildDeckList, wardenHp } from './cards.js';
+import { emptyLanes, laneFull, frontWarden, summonWarden, hurtWarden, wardensStrike } from './wardens.js';
 import { makeRng, shuffleInPlace, drawCards } from './rng-deck.js';
 import { chooseIntent, counterBonus } from './opponent-ai.js';
 import { emptyStatus, addStatus, statusStacks, tickStatuses, fadeWeaken, thornsBite } from './status-effects.js';
@@ -23,7 +30,7 @@ export function newCampaign(seed) {
     rivalIndex: 0,
     score: 0,
     wins: 0,
-    totals: { counters: 0, damageDealt: 0 },
+    totals: { counters: 0, damageDealt: 0, chains: 0, wardens: 0 },
     maxLife: 30,
     lifeCarry: 30,
     deckList: buildDeckList(),
@@ -60,6 +67,7 @@ export function startDuel(campaign) {
   if (rival.trait.id === 'briarhide') addStatus(foe, 'thorns', 2);
   const duel = {
     rival,
+    rivalIndex: campaign.rivalIndex,
     you,
     foe,
     turn: 1,
@@ -70,8 +78,10 @@ export function startDuel(campaign) {
     log: `${rival.name} steps onto the felt. Trait: ${rival.trait.text}.`,
     lastPlayed: null,
     lastFoeCard: null,
+    wardens: emptyLanes(),
+    aim: 'foe',
     over: null,
-    stats: { played: 0, counters: 0, chains: 0, damageDealt: 0 },
+    stats: { played: 0, counters: 0, chains: 0, damageDealt: 0, wardens: 0 },
   };
   duel.intent = chooseIntent(duel, rng);
   campaign.duel = duel;
@@ -95,7 +105,25 @@ function hurt(target, amount, pierce) {
 }
 
 export function playableCards(duel) {
-  return duel.you.hand.map((id, index) => ({ id, index, ok: CARD_BY_ID[id].cost <= duel.you.energy }));
+  return duel.you.hand.map((id, index) => {
+    const card = CARD_BY_ID[id];
+    const ok = card.cost <= duel.you.energy
+      && !(card.kind === 'warden' && laneFull(duel, 'you'));
+    return { id, index, ok };
+  });
+}
+
+// Aim your strike cards at the rival or at its front warden. With no
+// rival warden on the table the aim stays on the rival.
+export function toggleAim(campaign) {
+  const duel = campaign.duel;
+  if (!duel || duel.over || !frontWarden(duel, 'foe')) return null;
+  duel.aim = duel.aim === 'warden' ? 'foe' : 'warden';
+  const target = frontWarden(duel, 'foe');
+  duel.log = duel.aim === 'warden'
+    ? `Strikes aimed at ${target.name} (♥${target.hp}). Click the lane or press T to aim at the rival.`
+    : `Strikes aimed at ${duel.rival.name}. Click the lane or press T to aim at ${target.name}.`;
+  return duel.aim;
 }
 
 // The number the intent banner shows: raw power shaved by Weaken.
@@ -143,6 +171,7 @@ export function playCard(campaign, index) {
   if (!id) return null;
   const card = CARD_BY_ID[id];
   if (card.cost > you.energy) return null;
+  if (card.kind === 'warden' && laneFull(duel, 'you')) return null;
 
   you.hand.splice(index, 1);
   you.discard.push(id);
@@ -178,10 +207,19 @@ export function playCard(campaign, index) {
       }
     }
     const pierce = card.extras.includes('pierce');
-    const hit = hurt(duel.foe, power, pierce);
+    const aimedWarden = duel.aim === 'warden' ? frontWarden(duel, 'foe') : null;
+    let hit;
+    if (aimedWarden) {
+      const fell = hurtWarden(duel, 'foe', aimedWarden, power);
+      hit = { dealt: power, soaked: 0, brokeShield: false };
+      events.push({ type: 'wardenClash', side: 'you', name: card.name, target: aimedWarden.name, amount: power, fell });
+      notes.push(fell ? `fells ${aimedWarden.name}` : `hits ${aimedWarden.name} for ${power}, ♥${aimedWarden.hp} left`);
+    } else {
+      hit = hurt(duel.foe, power, pierce);
+      events.push({ type: 'damage', side: 'foe', amount: power, dealt: hit.dealt, brokeShield: hit.brokeShield });
+      notes.push(`hits for ${power}`);
+    }
     duel.stats.damageDealt += hit.dealt;
-    events.push({ type: 'damage', side: 'foe', amount: power, dealt: hit.dealt, brokeShield: hit.brokeShield });
-    notes.push(`hits for ${power}`);
     const bite = thornsBite(duel.foe, you);
     if (bite > 0) {
       events.push({ type: 'thorns', side: 'you', amount: bite });
@@ -201,6 +239,14 @@ export function playCard(campaign, index) {
     you.life += mended;
     events.push({ type: 'mend', side: 'you', amount: mended });
     notes.push(`mend ${mended}`);
+  } else if (card.kind === 'warden') {
+    const warden = summonWarden(duel, 'you',
+      { id: card.id, name: card.name, sigil: card.sigil, atk: card.power, hp: wardenHp(card) },
+      chained);
+    duel.stats.wardens += 1;
+    power = warden.atk;
+    events.push({ type: 'summon', side: 'you', name: warden.name, atk: warden.atk, hp: warden.hp });
+    notes.push(`joins your lane ⚔${warden.atk} ♥${warden.hp}${chained ? ' (chain +1 ⚔)' : ''}, strikes when you end the turn`);
   }
 
   applyExtras(campaign, card, events, notes);
@@ -222,13 +268,26 @@ export function playCard(campaign, index) {
   return events;
 }
 
-// Ends your turn: the rival performs its telegraphed intent, status
-// stacks tick on both sides, then a new turn starts with fresh energy,
-// fresh cards and a fresh intent to read.
+// Ends your turn: your wardens strike first, then the rival performs
+// its telegraphed intent and its wardens strike, status stacks tick
+// on both sides, then a new turn starts with fresh energy, fresh
+// cards and a fresh intent to read.
 export function endTurn(campaign) {
   const duel = campaign.duel;
   if (!duel || duel.over) return null;
   const events = [];
+  const hurtFace = (side, amount) => hurt(side === 'foe' ? duel.foe : duel.you, amount, false);
+
+  const yourClash = wardensStrike(duel, 'you', hurtFace);
+  events.push(...yourClash);
+  for (const clash of yourClash) {
+    if (clash.type === 'wardenHit') duel.stats.damageDealt += clash.dealt;
+  }
+  if (duel.foe.life <= 0) {
+    finishDuel(campaign, 'win', events);
+    return events;
+  }
+
   const intent = duel.intent;
   const power = shownIntentPower(duel);
   duel.lastFoeCard = { kind: intent.kind, sigil: intent.sigil, power };
@@ -262,7 +321,27 @@ export function endTurn(campaign) {
     duel.foe.life = Math.min(duel.foe.maxLife, duel.foe.life + drained);
     events.push({ type: 'damage', side: 'you', amount: power, dealt: drained });
     duel.log = `The hex drains ${drained} life straight through your guard.`;
+  } else if (intent.kind === 'summon') {
+    const spec = RIVAL_WARDENS[intent.sigil];
+    const warden = summonWarden(duel, 'foe',
+      { ...spec, atk: intent.power, hp: intent.wardenHp }, false);
+    events.push({ type: 'summon', side: 'foe', name: warden.name, atk: warden.atk, hp: warden.hp });
+    duel.log = `${duel.rival.name} summons ${warden.name} ⚔${warden.atk} ♥${warden.hp}. Aim strikes at it with T, or race the rival down.`;
   }
+
+  // The rival's wardens strike after its intent. One summoned this
+  // turn is still settling and only becomes ready (wardens.js).
+  const foeClash = wardensStrike(duel, 'foe', hurtFace);
+  events.push(...foeClash);
+  const clashEvents = [...yourClash, ...foeClash];
+  const clashLine = clashEvents.length > 2
+    ? `Wardens clash: ${clashEvents.filter((c) => c.fell).map((c) => `${c.target} falls`).join(', ') || 'both lanes hold'}`
+    : clashEvents
+      .map((c) => c.type === 'wardenClash'
+        ? `${c.name} hits ${c.target} for ${c.amount}${c.fell ? ', it falls' : ''}`
+        : `${c.name} strikes ${c.side === 'you' ? 'the rival' : 'you'} for ${c.amount}`)
+      .join('. ');
+  if (clashLine) duel.log = `${clashLine}. ${duel.log}`;
 
   fadeWeaken(duel.foe);
   duel.chain = 0;
@@ -309,6 +388,8 @@ function finishDuel(campaign, result, events) {
   duel.over = result;
   campaign.totals.counters += duel.stats.counters;
   campaign.totals.damageDealt += duel.stats.damageDealt;
+  campaign.totals.chains += duel.stats.chains;
+  campaign.totals.wardens += duel.stats.wardens;
   if (result === 'win') {
     campaign.wins += 1;
     campaign.score += 500 + duel.you.life * 20;

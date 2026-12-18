@@ -5,7 +5,7 @@
 // scene, told apart by colour and shape at thumbnail size. Particle
 // placement is seeded by card id, so no two cards scatter alike.
 
-import { SIGILS, RARITY_LABEL } from './cards.js';
+import { SIGILS, RARITY_LABEL, KIND_MARK, wardenHp } from './cards.js';
 
 const PATHS = {
   triangle: 'M50 6 L92 88 L8 88 Z M50 38 L68 76 L32 76 Z',
@@ -39,22 +39,24 @@ function scatter(id, count, width, height) {
 }
 
 function emberScene(card, house) {
+  const sunX = 62 + cardSeed(card.id) * 76;
+  const sunY = 44 + cardSeed(`${card.id}y`) * 30;
   let rays = '';
   for (let i = 0; i < 12; i++) {
-    const angle = (i * 30 * Math.PI) / 180;
-    const x1 = 100 + Math.cos(angle) * 34;
-    const y1 = 62 + Math.sin(angle) * 34;
-    const x2 = 100 + Math.cos(angle + 0.16) * 96;
-    const y2 = 62 + Math.sin(angle + 0.16) * 96;
-    const x3 = 100 + Math.cos(angle - 0.16) * 96;
-    const y3 = 62 + Math.sin(angle - 0.16) * 96;
+    const angle = (i * 30 * Math.PI) / 180 + cardSeed(card.id);
+    const x1 = sunX + Math.cos(angle) * 34;
+    const y1 = sunY + Math.sin(angle) * 34;
+    const x2 = sunX + Math.cos(angle + 0.16) * 96;
+    const y2 = sunY + Math.sin(angle + 0.16) * 96;
+    const x3 = sunX + Math.cos(angle - 0.16) * 96;
+    const y3 = sunY + Math.sin(angle - 0.16) * 96;
     rays += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)} ${x3.toFixed(1)},${y3.toFixed(1)}" fill="${house.color}" opacity="${i % 2 ? 0.16 : 0.3}"/>`;
   }
   const sparks = scatter(card.id, 16, 200, 104)
     .map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="#ffd257" opacity="0.85"/>`).join('');
   return `${rays}
-    <circle cx="100" cy="62" r="40" fill="url(#glow-${card.id})"/>
-    <circle cx="100" cy="62" r="27" fill="#ffb35c" opacity="0.9"/>
+    <circle cx="${sunX}" cy="${sunY}" r="40" fill="url(#glow-${card.id})"/>
+    <circle cx="${sunX}" cy="${sunY}" r="27" fill="#ffb35c" opacity="0.9"/>
     ${sparks}
     <path d="M0 120 L34 92 L64 108 L96 88 L130 106 L162 90 L200 110 L200 120 Z" fill="#2a0d04" opacity="0.92"/>`;
 }
@@ -66,9 +68,10 @@ function wavePath(y, lift) {
 function tideScene(card, house) {
   const bubbles = scatter(card.id, 14, 200, 110)
     .map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${p.r + 1}" fill="none" stroke="${house.pale}" stroke-width="1.3" opacity="0.65"/>`).join('');
+  const moonX = 36 + cardSeed(card.id) * 128;
   return `
-    <circle cx="158" cy="26" r="17" fill="#eaf7ff" opacity="0.95"/>
-    <circle cx="150" cy="21" r="15" fill="${house.deep}" opacity="0.55"/>
+    <circle cx="${moonX}" cy="26" r="17" fill="#eaf7ff" opacity="0.95"/>
+    <circle cx="${moonX - 8}" cy="21" r="15" fill="${house.deep}" opacity="0.55"/>
     <circle cx="100" cy="58" r="42" fill="url(#glow-${card.id})"/>
     ${bubbles}
     <path d="${wavePath(74, 9)}" fill="#0e5d8f" opacity="0.75"/>
@@ -98,10 +101,11 @@ function thornScene(card, house) {
 }
 
 function galeScene(card, house) {
+  const lean = cardSeed(card.id) > 0.5 ? 1 : -1;
   let streaks = '';
   for (let i = 0; i < 6; i++) {
     const y = 18 + i * 17;
-    const bend = i % 2 ? 14 : -12;
+    const bend = (i % 2 ? 14 : -12) * lean;
     streaks += `<path d="M-8 ${y} C 52 ${y + bend}, 128 ${y - bend}, 208 ${y + bend * 0.5}" fill="none" stroke="${house.pale}" stroke-width="${3.6 - i * 0.3}" stroke-linecap="round" opacity="${0.9 - i * 0.1}"/>`;
   }
   const motes = scatter(card.id, 12, 200, 110)
@@ -116,8 +120,20 @@ function galeScene(card, house) {
 
 const SCENES = { ember: emberScene, tide: tideScene, thorn: thornScene, gale: galeScene };
 
+// A stable 0..1 seed from the card id. Scenes lean on it for sun and
+// moon placement, streak bend and leaf tilt, so two cards of one house
+// share weather without sharing a picture.
+export function cardSeed(id) {
+  let state = 13;
+  for (const ch of id) state = (state * 41 + ch.charCodeAt(0)) >>> 0;
+  return (state % 997) / 997;
+}
+
+const KIND_EMBLEM = { strike: '⚔', guard: '⛨', mend: '✚', trick: '✦', warden: '♞' };
+
 // The full card window: sky gradient, house scene, sigil in the middle
-// with a pale rim so the shape pops against its own weather.
+// with a pale rim so the shape pops against its own weather. A kind
+// emblem sits in the corner, so what a card does reads before its text.
 export function sceneSvg(card) {
   const house = SIGILS[card.sigil];
   const sigil = house.shape === 'spiral'
@@ -139,6 +155,8 @@ export function sceneSvg(card) {
     <rect width="200" height="120" fill="url(#sky-${card.id})"/>
     ${SCENES[card.sigil](card, house)}
     ${sigil}
+    ${card.kind ? `<circle cx="178" cy="98" r="17" fill="rgba(10,12,20,0.82)" stroke="${house.pale}" stroke-width="2.4"/>
+    <text x="178" y="106" text-anchor="middle" font-size="21" fill="${house.pale}">${KIND_EMBLEM[card.kind] || ''}</text>` : ''}
   </svg>`;
 }
 
@@ -149,7 +167,9 @@ export function cardClass(card) {
 export function cardFaceHtml(card, options) {
   const house = SIGILS[card.sigil];
   const opts = options || {};
-  const power = card.kind === 'trick' ? '✦' : card.power;
+  const power = card.kind === 'trick' ? '✦'
+    : card.kind === 'warden' ? `<span class="warden-power">⚔${card.power} ♥${wardenHp(card)}</span>`
+    : card.power;
   return `
     <div class="card-top">
       <span class="card-cost" title="Energy cost">${card.cost}</span>
@@ -159,7 +179,7 @@ export function cardFaceHtml(card, options) {
     <div class="card-name">${card.name}</div>
     <div class="card-window">${sceneSvg(card)}</div>
     <div class="card-power-row">
-      <span class="card-kind">${opts.kindMark || ''} ${card.kind.toUpperCase()}</span>
+      <span class="card-kind">${card.kind === 'warden' ? '♞' : `${opts.kindMark || ''} ${card.kind.toUpperCase()}`}</span>
       <span class="card-power">${power}</span>
     </div>
     <div class="card-text">${card.text}</div>`;

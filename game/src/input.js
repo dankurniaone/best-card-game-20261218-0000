@@ -1,6 +1,8 @@
 // Mouse and keyboard. Click a card or press its number; arrows move the
-// focus ring, Enter plays the focused card, Space ends the turn. On the
-// win screen the number keys and clicks pick a draft reward instead.
+// focus ring, Enter plays the focused card, Space ends the turn. Click
+// the rival warden lane or press T to aim strike cards at its front
+// warden instead of the rival. On the win screen the number keys and
+// clicks pick a draft reward instead.
 
 export function bindInput(handlers) {
   const hand = document.getElementById('your-hand');
@@ -19,6 +21,7 @@ export function bindInput(handlers) {
     if (node) handlers.pickDraft(Number(node.dataset.draft));
   });
 
+  document.getElementById('foe-wardens').addEventListener('click', () => handlers.toggleAim());
   document.getElementById('end-turn-button').addEventListener('click', () => handlers.endTurn());
   document.getElementById('start-button').addEventListener('click', () => handlers.start());
   document.getElementById('end-button').addEventListener('click', () => handlers.advance());
@@ -33,6 +36,7 @@ export function bindInput(handlers) {
     else if (key === 'Enter') handlers.confirm();
     else if (key === 'ArrowLeft' || key === 'a') handlers.moveFocus(-1);
     else if (key === 'ArrowRight' || key === 'd') handlers.moveFocus(1);
+    else if (key === 't' || key === 'T') handlers.toggleAim();
     else if (key === 'm' || key === 'M') handlers.toggleMute();
     else if (key === 'r' || key === 'R') handlers.restart();
   });
